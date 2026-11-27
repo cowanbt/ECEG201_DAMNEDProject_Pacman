@@ -17,9 +17,9 @@ def initialize_display():
 
     display_bus = FourWire(
         spi,
-        command=microcontroller.pin.GPI40,
+        command=microcontroller.pin.GPIO40,
         chip_select=microcontroller.pin.GPIO42,
-        reset=microcontroller.pin.GPI041
+        reset=microcontroller.pin.GPIO41
     )
 
     display = ST7789(

@@ -38,7 +38,7 @@ class ButtonController:
                 board.D11,                      # Index 2: DOWN
                 board.D13,                      # INDEX 3: RIGHT
                 microcontroller.pin.GPIO21,     # INDEX 4: A
-                microcontroller.pin.GPI047      # INDEX 5: B
+                microcontroller.pin.GPIO47      # INDEX 5: B
             ),
             value_when_pressed=False,
             pull=False
@@ -55,7 +55,7 @@ class ButtonController:
         event = self.scanner.events.get()
 
         if event is not None and event.pressed:
-            return self.BUTTON_NAMES(event.key_number)
+            return self.BUTTON_NAMES[event.key_number]
 
         return None
 

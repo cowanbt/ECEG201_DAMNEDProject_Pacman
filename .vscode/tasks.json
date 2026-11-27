@@ -1,0 +1,19 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Deploy to CIRCUITPY",
+      "type": "process",
+      "command": "/bin/bash",
+      "args": ["${workspaceFolder}/scripts/deploy-circuitpy.sh"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Preview CIRCUITPY deploy",
+      "type": "process",
+      "command": "/bin/bash",
+      "args": ["${workspaceFolder}/scripts/deploy-circuitpy.sh", "--dry-run"],
+      "problemMatcher": []
+    }
+  ]
+}
