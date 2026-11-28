@@ -4,31 +4,16 @@
 # SPDX-License-Identifier: MIT
 
 """
-Pac-Man Clone for Seeed Wio Terminal
-CircuitPython 10.0.3
+Pac-Man for the DAMNED Arcade on Feather ESP32-S3
 """
 
-# load included modules if we aren't installed on the root path
-if len(__file__.split("/")[:-1]) > 1:
-    lib_path = "/".join(__file__.split("/")[:-1]) + "/lib"
-    try:
-        import os
-        os.stat(lib_path)
-    except:
-        pass
-    else:
-        import sys
-        sys.path.append(lib_path)
-
-import board
 import displayio
 import gc
 import time
 import random
-from digitalio import DigitalInOut, Pull
 import terminalio
-import pwmio
-import os
+from hardware.buttons import ButtonController
+from hardware.display import initialize_display
 from micropython import const
 try:
     from adafruit_bitmap_font import bitmap_font
@@ -36,54 +21,14 @@ try:
 except ImportError:
     pass
 
-WIO = const(0)
-FRUIT_JAM = const(1)
-
-DEVICE = WIO
-if os.uname().machine.startswith("Adafruit Fruit Jam"):
-    try:
-        import adafruit_fruitjam
-    except ImportError:
-        pass
-    else:
-        DEVICE = FRUIT_JAM
-
-        import supervisor
-        import synthio
-        import sys
-
-        # using imageload for better performance with more RAM consumption
-        try:
-            import adafruit_imageload
-        except ImportError:
-            pass
-
-        try:
-            import launcher_config
-            config = launcher_config.LauncherConfig()
-        except ImportError:
-            config = None
-
 # =============================================================================
 # CONSTANTS
 # =============================================================================
 
-if DEVICE is FRUIT_JAM:
-    # get user display width
-    if (SCREEN_WIDTH := os.getenv("CIRCUITPY_DISPLAY_WIDTH")) is not None:
-        SCREEN_HEIGHT = next((h for w, h in adafruit_fruitjam.peripherals.VALID_DISPLAY_SIZES if SCREEN_WIDTH == w))
-    else:
-        SCREEN_WIDTH = 720
-        SCREEN_HEIGHT = 400
-else:
-    # Screen dimensions
-    SCREEN_WIDTH = 320
-    SCREEN_HEIGHT = 240
-
-# determine if we need to display in vertical orientation
-DISPLAY_VERTICAL = SCREEN_WIDTH <= 360
-DISPLAY_WIDTH = SCREEN_HEIGHT if DISPLAY_VERTICAL else SCREEN_WIDTH
-DISPLAY_HEIGHT = SCREEN_WIDTH if DISPLAY_VERTICAL else SCREEN_HEIGHT
+display = initialize_display()
+display.auto_refresh = False
+DISPLAY_WIDTH, DISPLAY_HEIGHT = display.width, display.height
+print("Pac-Man display:", DISPLAY_WIDTH, DISPLAY_HEIGHT, display.rotation)
 
 # Game area dimensions (from sprite sheet)
 GAME_WIDTH = 224
@@ -215,68 +160,25 @@ MAZE_DATA = [
 # INPUT SETUP
 # =============================================================================
 
-if DEVICE is WIO:
-    UP = DigitalInOut(board.SWITCH_UP)
-    UP.switch_to_input(pull=Pull.UP)
-    DOWN = DigitalInOut(board.SWITCH_DOWN)
-    DOWN.switch_to_input(pull=Pull.UP)
-    LEFT = DigitalInOut(board.SWITCH_LEFT)
-    LEFT.switch_to_input(pull=Pull.UP)
-    RIGHT = DigitalInOut(board.SWITCH_RIGHT)
-    RIGHT.switch_to_input(pull=Pull.UP)
-    PRESS = DigitalInOut(board.SWITCH_PRESS)
-    PRESS.switch_to_input(pull=Pull.UP)
-
-    # Sound toggle button (Button 1 on top of device)
-    BUTTON_1 = DigitalInOut(board.BUTTON_1)
-    BUTTON_1.switch_to_input(pull=Pull.UP)
-    last_button_state = True  # True = not pressed
+buttons = ButtonController()
 
 # =============================================================================
 # SOUND SETUP
 # =============================================================================
 
-if DEVICE is FRUIT_JAM:
-    peripherals = adafruit_fruitjam.peripherals.Peripherals(
-        safe_volume_limit=(config.audio_volume_override_danger if config is not None else 0.75),
-    )
-    synth = synthio.Synthesizer(
-        sample_rate=peripherals.dac.sample_rate,
-        channel_count=1,
-    )
-    peripherals.audio.play(synth)
-else:
-    # Wio Terminal buzzer is on pin BUZZER (or D0 on some builds)
-    try:
-        buzzer = pwmio.PWMOut(board.BUZZER, variable_frequency=True)
-    except AttributeError:
-        # Fallback if BUZZER pin not defined
-        try:
-            buzzer = pwmio.PWMOut(board.D0, variable_frequency=True)
-        except:
-            buzzer = None
-            print("No buzzer available")
-
-sound_enabled = True
+sound_enabled = False
 
 # Pac-Man waka frequencies (alternating)
 WAKA_FREQ_1 = 261  # C4
 WAKA_FREQ_2 = 392  # G4
 waka_toggle = False
 
-def play_sound(freq:int):
-    if DEVICE is FRUIT_JAM:
-        synth.release_all_then_press(synthio.Note(frequency=freq))
-    elif buzzer is not None:
-        buzzer.frequency = freq
-        buzzer.duty_cycle = 32768  # 50% duty cycle
+def play_sound(freq):
+    pass
+
 
 def stop_sound():
-    """Stop any sound."""
-    if DEVICE is FRUIT_JAM:
-        synth.release_all()
-    elif buzzer is not None:
-        buzzer.duty_cycle = 0
+    pass
 
 def play_waka():
     """Play the waka sound effect."""
@@ -382,28 +284,9 @@ def play_startup_jingle():
     
     stop_sound()
 
-def toggle_sound():
-    sound_enabled = not sound_enabled
-    print(f"Sound: {'ON' if sound_enabled else 'OFF'}")
-    if not sound_enabled:
-        stop_sound()
-
 # =============================================================================
 # DISPLAY SETUP
 # =============================================================================
-
-if DEVICE is FRUIT_JAM:
-    # setup display
-    adafruit_fruitjam.peripherals.request_display_config(SCREEN_WIDTH, SCREEN_HEIGHT)
-    display = supervisor.runtime.display
-else:
-    # Set up display
-    display = board.DISPLAY
-display.auto_refresh = False
-
-if DISPLAY_VERTICAL:
-    # vertical orientation, flipped 180 from before
-    display.rotation = 270
 
 # Main display group
 main_group = displayio.Group()
@@ -414,14 +297,8 @@ display.root_group = main_group
 # =============================================================================
 
 # Load the empty maze (no dots)
-if "adafruit_imageload" in globals():
-    maze_bmp, maze_palette = adafruit_imageload.load("images/maze_empty.bmp")
-else:
-    # using OnDiskBitmap to save RAM
-    # We keep the file open for the duration of the program
-    maze_file = open("images/maze_empty.bmp", "rb")
-    maze_bmp = displayio.OnDiskBitmap(maze_file)
-    maze_palette = maze_bmp.pixel_shader
+maze_bmp = displayio.OnDiskBitmap("/assets/pacman/maze_empty.bmp")
+maze_palette = maze_bmp.pixel_shader
 
 # Create maze background as TileGrid
 maze_bg = displayio.TileGrid(
@@ -577,12 +454,8 @@ gc.collect()
 # LOAD SPRITE SHEET
 # =============================================================================
 
-if "adafruit_imageload" in globals():
-    sprite_sheet, sprite_palette = adafruit_imageload.load("images/sprites.bmp")
-else:
-    # Use OnDiskBitmap to save RAM and avoid allocation issues
-    sprite_sheet = displayio.OnDiskBitmap("images/sprites.bmp")
-    sprite_palette = sprite_sheet.pixel_shader
+sprite_sheet = displayio.OnDiskBitmap("/assets/pacman/sprites.bmp")
+sprite_palette = sprite_sheet.pixel_shader
 
 print(f"Sprite Sheet Dimensions: {sprite_sheet.width}x{sprite_sheet.height}")
 
@@ -1655,7 +1528,7 @@ last_high_score = -1
 
 if "label" in globals():
     try:
-        FONT = bitmap_font.load_font("fonts/press_start_2p.bdf") if "bitmap_font" in globals() else terminalio.FONT
+        FONT = bitmap_font.load_font("/assets/fonts/press_start_2p.bdf") if "bitmap_font" in globals() else terminalio.FONT
 
         # 1UP Label (Top Left)
         one_up_label = label.Label(FONT, text="1UP", color=0xFFFFFF)
@@ -1796,27 +1669,31 @@ print(f"Lives: {lives}, Level: {level}")
 # INPUT HANDLING
 # =============================================================================
 
-def read_input(keys=None):
-    """Read joystick and queue direction.
-    
-    Remapped for 270° screen rotation (USB port on left):
-    Physical UP -> Game RIGHT
-    Physical DOWN -> Game LEFT
-    Physical LEFT -> Game UP
-    Physical RIGHT -> Game DOWN
-    """
-    if (DEVICE is WIO and not UP.value) or (DEVICE is FRUIT_JAM and ("d" in keys or "\x1b[C" in keys)):
-        pacman.next_direction = DIR_RIGHT
-        # print("UP pressed -> RIGHT")
-    elif (DEVICE is WIO and not DOWN.value) or (DEVICE is FRUIT_JAM and ("a" in keys or "\x1b[D" in keys)):
-        pacman.next_direction = DIR_LEFT
-        # print("DOWN pressed -> LEFT")
-    elif (DEVICE is WIO and not LEFT.value) or (DEVICE is FRUIT_JAM and ("w" in keys or "\x1b[A" in keys)):
-        pacman.next_direction = DIR_UP
-        # print("LEFT pressed -> UP")
-    elif (DEVICE is WIO and not RIGHT.value) or (DEVICE is FRUIT_JAM and ("s" in keys or "\x1b[B" in keys)):
-        pacman.next_direction = DIR_DOWN
-        # print("RIGHT pressed -> DOWN")
+BUTTON_DIRECTIONS = {
+    "UP": DIR_UP,
+    "DOWN": DIR_DOWN,
+    "LEFT": DIR_LEFT,
+    "RIGHT": DIR_RIGHT,
+}
+
+
+def read_input():
+    direction = None
+    restart_pressed = False
+
+    while True:
+        event = buttons.scanner.events.get()
+        if event is None:
+            break
+        if not event.pressed:
+            continue
+
+        name = buttons.BUTTON_NAMES[event.key_number]
+        restart_pressed = True
+        if name in BUTTON_DIRECTIONS:
+            direction = BUTTON_DIRECTIONS[name]
+
+    return direction, restart_pressed
 
 # =============================================================================
 # MAIN GAME LOOP
@@ -1856,27 +1733,7 @@ time.sleep(0.5)
 while True:
     start_time = time.monotonic()
 
-    if DEVICE is FRUIT_JAM:
-        # extract keys from input buffer
-        keys = []
-        if (available := supervisor.runtime.serial_bytes_available) > 0:
-            buffer = sys.stdin.read(available)
-            while buffer:
-                key = buffer[0]
-                buffer = buffer[1:]
-                if key == "\x1b" and buffer and buffer[0] == "[" and len(buffer) >= 2:
-                    key += buffer[:2]
-                    buffer = buffer[2:]
-                keys.append(key)
-
-    if DEVICE is WIO:
-        # Check sound toggle button (Button 1)
-        button_state = BUTTON_1.value
-        if not button_state and last_button_state:  # Button just pressed
-            toggle_sound()
-        last_button_state = button_state
-    elif DEVICE is FRUIT_JAM and "z" in keys:
-        toggle_sound()
+    direction, restart_pressed = read_input()
     
     if game_state == STATE_PLAY:
         # Update Mode
@@ -1906,7 +1763,8 @@ while True:
                         if not g.in_house:
                             g.reverse_pending = True
 
-        read_input(keys)
+        if direction is not None:
+            pacman.next_direction = direction
         pacman.update()
         
         # Update ghosts
@@ -2147,7 +2005,7 @@ while True:
 
     elif game_state == STATE_GAME_OVER:
         # Wait for any button press to restart
-        if (DEVICE is WIO and (not PRESS.value or not UP.value or not DOWN.value or not LEFT.value or not RIGHT.value)) or (DEVICE is FRUIT_JAM and len(keys) > 0):
+        if restart_pressed:
             # Hide GAME OVER
             if game_over_label:
                 game_over_label.hidden = True

@@ -5,14 +5,38 @@
       "label": "Deploy to CIRCUITPY",
       "type": "process",
       "command": "/bin/bash",
-      "args": ["${workspaceFolder}/scripts/deploy-circuitpy.sh"],
+      "args": [
+        "${workspaceFolder}/scripts/deploy-circuitpy.sh"
+      ],
       "problemMatcher": []
     },
     {
       "label": "Preview CIRCUITPY deploy",
       "type": "process",
       "command": "/bin/bash",
-      "args": ["${workspaceFolder}/scripts/deploy-circuitpy.sh", "--dry-run"],
+      "args": [
+        "${workspaceFolder}/scripts/deploy-circuitpy.sh",
+        "--dry-run"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Import from CIRCUITPY",
+      "type": "process",
+      "command": "/bin/bash",
+      "args": [
+        "${workspaceFolder}/scripts/import-circuitpy.sh"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "Preview CIRCUITPY import",
+      "type": "process",
+      "command": "/bin/bash",
+      "args": [
+        "${workspaceFolder}/scripts/import-circuitpy.sh",
+        "--dry-run"
+      ],
       "problemMatcher": []
     }
   ]
