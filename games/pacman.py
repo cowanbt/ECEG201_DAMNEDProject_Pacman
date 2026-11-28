@@ -14,6 +14,7 @@ import random
 import terminalio
 from hardware.buttons import ButtonController
 from hardware.display import initialize_display
+from games.pacman_title import show_title
 from micropython import const
 try:
     from adafruit_bitmap_font import bitmap_font
@@ -1520,10 +1521,10 @@ score_label = None
 one_up_label = None
 high_score_label = None
 high_score_title_label = None
-game_over_label = None
 
 last_score = -1
-high_score = 10000
+high_score = 0
+top_scores = []
 last_high_score = -1
 
 if "label" in globals():
@@ -1554,15 +1555,44 @@ if "label" in globals():
         high_score_label.anchored_position = (DISPLAY_WIDTH // 2, 24)
         main_group.append(high_score_label)
         
-        # GAME OVER Label (centered, hidden initially)
-        game_over_label = label.Label(FONT, text="GAME  OVER", color=0xFF0000)
-        game_over_label.anchor_point = (0.5, 0.5)
-        game_over_label.anchored_position = (DISPLAY_WIDTH // 2, DISPLAY_HEIGHT // 2)
-        game_over_label.hidden = True
-        main_group.append(game_over_label)
-
     except Exception as e:
         print(f"Scoreboard error: {e}")
+
+# =============================================================================
+# GAME OVER SCREEN
+# =============================================================================
+
+game_over_group = displayio.Group()
+game_over_font = globals().get("FONT", terminalio.FONT)
+
+def add_game_over_label(text, offset, color):
+    item = label.Label(game_over_font, text=text, color=color)
+    item.anchor_point = (0.5, 0.5)
+    item.anchored_position = (DISPLAY_WIDTH // 2, DISPLAY_HEIGHT // 2 + offset)
+    game_over_group.append(item)
+    return item
+
+add_game_over_label("GAME OVER", -104, 0xFFFF00)
+final_score_label = add_game_over_label("FINAL SCORE: 0", -76, 0xFFFFFF)
+add_game_over_label("TOP 5 SCORES", -48, 0xFFB000)
+leaderboard_labels = [
+    add_game_over_label(f"{rank + 1}. ---", -24 + rank * 18, 0xFFFFFF)
+    for rank in range(5)
+]
+add_game_over_label("A: PLAY AGAIN", 80, 0xFFFFFF)
+add_game_over_label("B: TITLE", 104, 0xFFFFFF)
+
+
+def record_score(final_score):
+    top_scores.append(final_score)
+    top_scores.sort(reverse=True)
+    del top_scores[5:]
+
+    final_score_label.text = f"FINAL SCORE: {final_score}"
+    for rank, item in enumerate(leaderboard_labels):
+        value = top_scores[rank] if rank < len(top_scores) else "---"
+        item.text = f"{rank + 1}. {value}"
+
 
 # =============================================================================
 # LIVES AND FRUIT DISPLAY
@@ -1679,7 +1709,7 @@ BUTTON_DIRECTIONS = {
 
 def read_input():
     direction = None
-    restart_pressed = False
+    menu_choice = None
 
     while True:
         event = buttons.scanner.events.get()
@@ -1689,11 +1719,12 @@ def read_input():
             continue
 
         name = buttons.BUTTON_NAMES[event.key_number]
-        restart_pressed = True
         if name in BUTTON_DIRECTIONS:
             direction = BUTTON_DIRECTIONS[name]
+        elif name in ("A", "B") and menu_choice is None:
+            menu_choice = name
 
-    return direction, restart_pressed
+    return direction, menu_choice
 
 # =============================================================================
 # MAIN GAME LOOP
@@ -1724,16 +1755,21 @@ eaten_ghost_ref = None # Reference to the ghost being eaten
 level_complete_timer = 0
 level_blink_count = 0
 
+show_title(display, buttons, sprite_sheet, sprite_palette)
+display.root_group = main_group
+
 # Play startup jingle before game begins
 print("GET READY!")
 display.refresh()
 play_startup_jingle()
 time.sleep(0.5)
 
+last_mode_time = time.monotonic()
+
 while True:
     start_time = time.monotonic()
 
-    direction, restart_pressed = read_input()
+    direction, menu_choice = read_input()
     
     if game_state == STATE_PLAY:
         # Update Mode
@@ -1904,9 +1940,11 @@ while True:
                             high_score_label.text = f"{high_score}"
                         print(f"NEW HIGH SCORE: {high_score}")
                     
-                    # Show GAME OVER
-                    if game_over_label:
-                        game_over_label.hidden = False
+                    # Discard presses queued during the death animation.
+                    read_input()
+                    record_score(score)
+                    display.root_group = game_over_group
+                    display.refresh()
                     
                     # Hide Pac-Man
                     pacman.sprite.hidden = True
@@ -2004,11 +2042,9 @@ while True:
             time.sleep(0.5)
 
     elif game_state == STATE_GAME_OVER:
-        # Wait for any button press to restart
-        if restart_pressed:
-            # Hide GAME OVER
-            if game_over_label:
-                game_over_label.hidden = True
+        if menu_choice is not None:
+            if menu_choice == "B":
+                show_title(display, buttons, sprite_sheet, sprite_palette)
             
             # Reset everything
             lives = 3
@@ -2024,6 +2060,9 @@ while True:
             # Hide bonus fruit
             bonus_fruit.hidden = True
             bonus_fruit_active = False
+            bonus_fruit_timer = 0
+            ghosts_eaten_count = 0
+            eaten_ghost_ref = None
             
             # Reset positions
             pacman.reset()
@@ -2039,9 +2078,11 @@ while True:
             
             game_state = STATE_PLAY
             
-            # Play startup jingle
+            # Show the reset maze and restart the opening scatter timer.
+            display.root_group = main_group
             play_startup_jingle()
             time.sleep(0.3)
+            last_mode_time = time.monotonic()
 
     # DEBUG: Heartbeat for ghost positions every 60 frames
     # if debug_timer == 0:
