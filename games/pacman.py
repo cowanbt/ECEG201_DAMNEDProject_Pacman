@@ -355,8 +355,11 @@ items_grid = displayio.TileGrid(
 )
 
 # Populate items_grid based on MAZE_DATA
-POWER_PELLETS = [(1, 3), (26, 3), (1, 23), (26, 23)]
-
+POWER_PELLETS = [
+    (1, 3), (26, 3),       # Original upper pair
+    (6, 11), (21, 11),     # New pair above the side tunnels
+    (1, 23), (26, 23),     # Original lower pair
+]
 # Flood fill to find reachable tiles (avoids placing dots in unreachable islands)
 reachable = set()
 queue = [(14, 23)] # Start at Pac-Man's position

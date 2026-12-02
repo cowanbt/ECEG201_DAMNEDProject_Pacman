@@ -1,1 +1,1 @@
-import games.pacman
+import games.pacman_wide

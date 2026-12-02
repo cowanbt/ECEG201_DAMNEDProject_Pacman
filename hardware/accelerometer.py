@@ -7,17 +7,19 @@ import adafruit_adxl34x
 
 class AccelerometerController:
     """ Manage ADXL345 acceleration measurements and tilt controls."""
-    def __init__(self, threshold=3.0):
+    def __init__(self, threshold=3.0, hysteresis=0.0):
         """
         Initialize the accelerometer over I2C
 
         Args:
             threshold: Minimum acceleration along an axis
                        required to register a tilt, in m/s^2.
+            hysteresis: Margin for releasing or changing direction, in m/s^2.
         """
         self.i2c = board.I2C()
         self.sensor = adafruit_adxl34x.ADXL345(self.i2c)
         self.threshold = threshold
+        self.hysteresis = hysteresis
         self.x_offset = 0.0
         self.y_offset = 0.0
         self.calibrate()
@@ -34,6 +36,7 @@ class AccelerometerController:
         x, y, z = self.get_acceleration()
         self.x_offset = x
         self.y_offset = y
+        self.direction = None
 
     def get_direction(self):
         """
@@ -49,12 +52,19 @@ class AccelerometerController:
         x -= self.x_offset
         y -= self.y_offset
 
-        # Dead zone around neutral position
-        if abs(x) < self.threshold and abs(y) < self.threshold:
-            return None
+        # Keep a held direction through small fluctuations near neutral or diagonal.
+        directions = ("RIGHT", "LEFT", "DOWN", "UP")
+        strengths = (x, -x, y, -y)
+        strongest = 0 if abs(x) > abs(y) else 2
+        if strengths[strongest] < 0:
+            strongest += 1
+        strength = strengths[strongest]
 
-        # Use the dominant tilt axis
-        if abs(x) > abs(y):
-            return "RIGHT" if x > 0 else "LEFT"
+        if self.direction is not None and self.hysteresis:
+            held = strengths[directions.index(self.direction)]
+            release_threshold = self.threshold - self.hysteresis
+            if held >= release_threshold and strength < held + self.hysteresis:
+                return self.direction
 
-        return "DOWN" if y > 0 else "UP"
+        self.direction = directions[strongest] if strength >= self.threshold else None
+        return self.direction
