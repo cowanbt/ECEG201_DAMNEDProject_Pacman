@@ -1,0 +1,9 @@
+
+# CircuitPython device configuration and metadata
+settings.toml
+secrets.py
+.env
+boot_out.txt
+._*
+.DS_Store
+__pycache__/

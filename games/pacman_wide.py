@@ -14,7 +14,7 @@ import random
 import terminalio
 from hardware.buttons import ButtonController
 from hardware.display import initialize_display
-from games.pacman_title import show_scores, show_settings, show_tilt_test, show_title
+from games.pacman_title import make_bison_badge, show_scores, show_settings, show_tilt_test, show_title
 from dotstarFunctions import DotStarMatrix
 from micropython import const
 try:
@@ -1514,34 +1514,66 @@ if "label" in globals():
 
 game_over_group = displayio.Group()
 game_over_font = globals().get("FONT", terminalio.FONT)
+game_over_center = DISPLAY_WIDTH // 2
+game_over_left = game_over_center - 124
+game_over_palette = displayio.Palette(5)
+for index, color in enumerate((0x101F3A, 0x345482, 0x192C4E, 0x22395F, 0xFF872B)):
+    game_over_palette[index] = color
 
-def add_game_over_label(text, offset, color):
-    item = label.Label(game_over_font, text=text, color=color)
-    item.anchor_point = (0.5, 0.5)
-    item.anchored_position = (DISPLAY_WIDTH // 2, DISPLAY_HEIGHT // 2 + offset)
+
+def add_game_over_panel(x, y, width, height, color):
+    bitmap = displayio.Bitmap(width, height, len(game_over_palette))
+    bitmap.fill(color)
+    game_over_group.append(displayio.TileGrid(
+        bitmap, pixel_shader=game_over_palette, x=x, y=y,
+    ))
+
+
+def add_game_over_label(text, x, y, color=0xFFFFFF, anchor_x=0.5, scale=1):
+    item = label.Label(game_over_font, text=text, color=color, scale=scale)
+    item.anchor_point = (anchor_x, 0.5)
+    item.anchored_position = (x, y)
     game_over_group.append(item)
     return item
 
-add_game_over_label("GAME OVER", -104, 0xFFFF00)
-final_score_label = add_game_over_label("FINAL SCORE: 0", -76, 0xFFFFFF)
-add_game_over_label("TOP 5 SCORES", -48, 0xFFB000)
-leaderboard_labels = [
-    add_game_over_label(f"{rank + 1}. ---", -24 + rank * 18, 0xFFFFFF)
-    for rank in range(5)
-]
-add_game_over_label("A: PLAY AGAIN", 80, 0xFFFFFF)
-add_game_over_label("B: TITLE", 104, 0xFFFFFF)
+
+add_game_over_panel(game_over_left, 14, 248, 194, 0)
+add_game_over_panel(game_over_left, 14, 248, 2, 4)
+game_over_group.append(make_bison_badge(game_over_left + 18, 25))
+add_game_over_label("GAME OVER", game_over_center, 31, 0xFFB362)
+add_game_over_label("FINAL SCORE", game_over_center, 51, 0xA9BCD8)
+final_score_label = add_game_over_label("0", game_over_center, 71, scale=2)
+add_game_over_panel(game_over_left + 12, 87, 224, 1, 1)
+add_game_over_label("SESSION TOP 5", game_over_center, 99, 0xA9BCD8)
+leaderboard_labels = []
+
+for rank in range(5):
+    y = 109 + rank * 18
+    add_game_over_panel(game_over_left + 12, y, 224, 16, 2 + rank % 2)
+    rank_label = add_game_over_label(
+        "{:02d}".format(rank + 1), game_over_left + 30, y + 8, 0xA9BCD8, anchor_x=0,
+    )
+    score_label_row = add_game_over_label(
+        "---", game_over_left + 220, y + 8, anchor_x=1,
+    )
+    leaderboard_labels.append((rank_label, score_label_row))
+
+add_game_over_label("A: REPLAY", game_over_center - 70, 224, 0xFFB362)
+add_game_over_label("B: TITLE", game_over_center + 70, 224, 0xA9BCD8)
 
 
 def record_score(final_score):
+    latest_rank = sum(1 for previous in top_scores if previous >= final_score)
     top_scores.append(final_score)
     top_scores.sort(reverse=True)
     del top_scores[5:]
 
-    final_score_label.text = f"FINAL SCORE: {final_score}"
-    for rank, item in enumerate(leaderboard_labels):
-        value = top_scores[rank] if rank < len(top_scores) else "---"
-        item.text = f"{rank + 1}. {value}"
+    final_score_label.text = str(final_score)
+    for rank, (rank_label, score_label_row) in enumerate(leaderboard_labels):
+        score_label_row.text = str(top_scores[rank]) if rank < len(top_scores) else "---"
+        highlighted = rank == latest_rank
+        rank_label.color = 0xFFB362 if highlighted else 0xA9BCD8
+        score_label_row.color = 0xFFB362 if highlighted else 0xFFFFFF
 
 
 # =============================================================================
@@ -1683,15 +1715,30 @@ def open_tilt_test(font):
 
 def configure_game(font):
     global use_tilt, ghost_difficulty, GHOST_SPEED
+
+    try:
+        from hardware.rotary_encoder import RotaryEncoder
+        knob = RotaryEncoder()
+    except (ImportError, OSError, RuntimeError, ValueError) as error:
+        print("Encoder unavailable:", error)
+        knob = None
+
     use_tilt, ghost_difficulty = show_settings(
         display, buttons, font, use_tilt, ghost_difficulty, GHOST_DIFFICULTIES,
         sprite_sheet, sprite_palette, open_tilt_test,
+        encoder=knob,
     )
     GHOST_SPEED = GHOST_SPEEDS[ghost_difficulty]
 
 
 def open_scoreboard(font):
-    show_scores(display, buttons, font, top_scores)
+    from games.thingspeak import fetch_scores
+
+    online = fetch_scores()
+    if online:
+        show_scores(display, buttons, font, online, "ONLINE")
+    else:
+        show_scores(display, buttons, font, top_scores)
 
 
 def show_wide_title():
@@ -2003,6 +2050,9 @@ while True:
                     pacman.sprite.hidden = True
                     
                     game_state = STATE_GAME_OVER
+                    from games.thingspeak import publish_round
+
+                    publish_round(score)
                 else:
                     # Reset Game (still have lives)
                     pacman.reset()

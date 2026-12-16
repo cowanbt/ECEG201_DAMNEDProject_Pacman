@@ -18,14 +18,14 @@ def show_title(
         banner,
         pixel_shader=banner.pixel_shader,
         x=(display.width - banner.width) // 2,
-        y=48,
+        y=32 if open_scores is not None else 48,
     ))
 
     left, right = 32, display.width - 32
     top, bottom = animation_y, animation_y + 80
     if open_scores is not None:
         left, right = 24, display.width - 24
-        top = animation_y - 6
+        top = animation_y - 12
         bottom = display.height - 20
     width = right - left
     height = bottom - top
@@ -123,7 +123,7 @@ def show_title(
     selected = 0
     if open_scores is not None:
         for index, name in enumerate(option_names):
-            item = centered_label(font, name, center_x, top + 13 + index * 20)
+            item = centered_label(font, name, center_x, top + 24 + index * 20)
             options.append(item)
             screen.append(item)
         options[0].text = "> PLAY <"
@@ -212,7 +212,7 @@ def centered_label(font, text, x, y, color=0xFFFFFF):
     return item
 
 
-def show_scores(display, buttons, font, scores):
+def show_scores(display, buttons, font, scores, source="LOCAL"):
     screen = displayio.Group()
     left = (display.width - 248) // 2
     middle = display.width // 2
@@ -245,7 +245,7 @@ def show_scores(display, buttons, font, scores):
         score.anchored_position = (left + 224, y + 10)
         screen.append(score)
 
-    screen.append(centered_label(font, "A/B: BACK", middle, 224, 0xA9BCD8))
+    screen.append(centered_label(font, source + "    A/B: BACK", middle, 224, 0xA9BCD8))
     display.root_group = screen
     display.refresh()
     phase = 0
@@ -385,33 +385,70 @@ def show_tilt_test(display, buttons, font, controller):
 
 def show_settings(
     display, buttons, font, tilt, difficulty, difficulty_names,
-    sprite_sheet, sprite_palette, open_tilt_test,
+    sprite_sheet, sprite_palette, open_tilt_test, encoder=None
 ):
     choices = displayio.Group()
     rows = []
     for index, text in enumerate((
-        "SETTINGS", "", "", "RECALIBRATE / TEST TILT", "HOW TO PLAY",
-        "UP/DOWN SELECT", "LEFT/RIGHT CHANGE", "A: OPEN  B: DONE",
+        "SETTINGS", "", "", "TILT TEST", "HOW TO PLAY",
+        "", "KNOB OR BUTTONS", "B: DONE",
     )):
         item = label.Label(font, text=text, color=0xFFFFFF)
         item.anchor_point = (0.5, 0.5)
-        item.anchored_position = (display.width // 2, display.height // 2 - 70 + index * 20)
+        item.anchored_position = (display.width // 2, display.height // 2 - 83 + index * 23)
         choices.append(item)
         rows.append(item)
 
     selected = 0
+
+    last_position = encoder.position if encoder is not None else 0
+    last_pressed = encoder.pressed if encoder is not None else False
+    descriptions = (
+        "CHOOSE HOW PAC-MAN MOVES",
+        "ADJUST GHOST SPEED",
+        "SET NEUTRAL AND CHECK TILT",
+        "CONTROLS AND GHOST GUIDE",
+    )
+    def read_menu_button():
+        nonlocal encoder, last_position, last_pressed
+
+        button = buttons.get_button()
+        if encoder is None:
+            return button
+
+        try:
+            position = encoder.position
+            pressed = encoder.pressed
+        except OSError:
+            encoder = None
+            return button
+
+        delta = position - last_position
+        new_press = pressed and not last_pressed
+        last_position = position
+        last_pressed = pressed
+
+        if button is not None:
+            return button
+        if new_press:
+            return "RIGHT" if selected in (0, 1) else "A"
+        if delta:
+            return "DOWN" if delta < 0 else "UP"
+        return None
+
     display.root_group = choices
     while True:
         rows[1].text = "INPUT: " + ("TILT" if tilt else "BUTTONS")
         rows[2].text = "GHOSTS: " + difficulty_names[difficulty]
+        rows[5].text = descriptions[selected]
         for index in range(4):
             rows[index + 1].color = 0xFFD8A0 if selected == index else 0xFFFFFF
         display.refresh()
 
-        button = buttons.get_button()
+        button = read_menu_button()
         while button is None:
             time.sleep(0.02)
-            button = buttons.get_button()
+            button = read_menu_button()
         if button == "A" and selected == 2:
             open_tilt_test(font)
             display.root_group = choices
